@@ -1,3 +1,8 @@
+// =================================================================
+// EECE 320 Project 1: Tarneeb Referee
+// =================================================================
+
+
 // ---------------------------------------------------------------
 // Top level
 // ---------------------------------------------------------------
@@ -161,7 +166,7 @@ module card_beats (
 
     // Note: conditions 2 & 3 are grouped together in one check
     always @(*) begin
-        beats = 1'b0;
+        beats = 1'b0; // if we remove this, a latch would be inferred
         if((c_suit == tarneeb) && (b_suit != tarneeb)) begin
             beats = 1'b1;
         end

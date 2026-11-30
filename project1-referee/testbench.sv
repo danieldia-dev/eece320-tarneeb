@@ -1,3 +1,8 @@
+// =================================================================
+// EECE 320 Project 1: self-checking testbench
+// =================================================================
+
+
 module tarneeb_TB ();
     // Self-checking testbench
     // Only instantiates the tarneeb_referee interface.
