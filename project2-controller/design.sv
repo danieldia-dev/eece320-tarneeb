@@ -1,5 +1,11 @@
 // =================================================================
 // EECE 320 Project 2: Tarneeb Controller
+//
+// Hierarchy:
+//   tarneeb_controller            top level (spec interface)
+//   ├── tarneeb_fsm               control: states, Moore control outputs
+//   └── tarneeb_datapath          storage, counters, scoring, result
+//       └── tarneeb_referee       reused from Project 1
 // =================================================================
 
 
@@ -74,23 +80,51 @@ module tarneeb_fsm (
 
     // 1) State register (clocked, synchronous active-high reset)
     always @(posedge clk) begin
-        // TODO
+        if (reset == 1'b1) begin
+            state <= IDLE;
+        end else begin
+            state <= next_state; 
+        end
     end
 
     // 2) Next-state logic (combinational)
     always @(*) begin
         next_state = state;  // default: stay
-        // TODO 
+        case (state)
+            IDLE, DONE : // if start == 1'b0, the default keeps it where it is
+                if (start == 1'b1)
+                    next_state = L0; 
+            L0         : next_state = L1;
+            L1         : next_state = L2;
+            L2         : next_state = L3;
+            L3         : next_state = EVAL;
+            EVAL       : next_state = UPDATE; 
+            UPDATE     : 
+                if (last_round == 1'b1) 
+                    next_state = DONE; 
+                else 
+                    next_state = L0; 
+        endcase
     end
 
     // 3) Output logic (combinational, depends on state only)
     always @(*) begin
-        init_game   = 1'b0;  // defaults: no latches
+        init_game   = 1'b0;  // defaults (so that no latches are inferred) 
         load_card   = 1'b0;
         eval_trick  = 1'b0;
         update      = 1'b0;
         show_result = 1'b0;
-        // TODO
+        case (state)
+            IDLE           : init_game = 1'b1;
+            L0, L1, L2, L3 : load_card = 1'b1;
+            EVAL           : eval_trick = 1'b1;  
+            UPDATE         : update = 1'b1; 
+            DONE           : 
+            begin 
+                init_game = 1'b1; 
+                show_result = 1'b1; 
+            end
+        endcase
     end
 
 endmodule
@@ -135,19 +169,26 @@ module tarneeb_datapath (
         .valid(unused_valid)
     );
 
-    // Card registers: shift in one card per load cycle
+    // Card registers: shift in one card in every load cycle
     always @(posedge clk) begin
-        // TODO
+        // TODO: if (load_card) shift: c0 <= c1, c1 <= c2, c2 <= c3, c3 <= card
     end
 
     // Evaluate: translate position -> actual player
     always @(posedge clk) begin
-        // TODO
+        // TODO: when load_card is high, shift everything down by one:
+        //       c0 gets c1, c1 gets c2, c2 gets c3, and c3 takes the new card
+        //       (after 4 loads c0 should be the leader's card)
     end
 
     // Game registers: reset / init / update
     always @(posedge clk) begin
-        // TODO
+        // TODO:
+        // - reset / init_game -> clear both scores, trick_count and leader (back to player 0)
+        // - update -> +1 to whoever won (win_player[0]: 0 = team A, 1 = team B)
+        //             leader becomes win_player, trick_count goes up by 1
+        //             if it's the last round, save who won in a_won too
+        // - reset should clear a_won as well (init_game shouldn't, otherwise DONE loses the result)
     end
 
     // Status to FSM
