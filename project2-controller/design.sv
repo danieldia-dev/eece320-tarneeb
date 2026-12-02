@@ -160,7 +160,7 @@ module tarneeb_datapath (
 
     // Referee output: position within play order, not a player id
     wire [1:0] win_pos;
-    wire       unused_valid;  // cards are assumed legal; ignored
+    wire      unused_valid;  // cards are assumed legal; ignored
 
     tarneeb_referee u_ref (
         .card0(c0), .card1(c1), .card2(c2), .card3(c3),
@@ -171,32 +171,71 @@ module tarneeb_datapath (
 
     // Card registers: shift in one card in every load cycle
     always @(posedge clk) begin
-        // TODO: if (load_card) shift: c0 <= c1, c1 <= c2, c2 <= c3, c3 <= card
+        if (reset||init_game) begin
+            c0 <=8'd0;
+            c1 <=8'd0;
+            c2 <=8'd0;
+            c3 <=8'd0;
+        end
+// if either of the condition is true, we clear the cards registers and initialize all cards to zero
+        else if (load_card)begin
+            c0 <= c1;
+            c1 <= c2;
+            c2 <= c3;
+            c3 <= card;
+        end
     end
-
+    //included this always block inside the block below)
     // Evaluate: translate position -> actual player
-    always @(posedge clk) begin
-        // TODO: when load_card is high, shift everything down by one:
-        //       c0 gets c1, c1 gets c2, c2 gets c3, and c3 takes the new card
-        //       (after 4 loads c0 should be the leader's card)
-    end
+    //always @(posedge clk) begin  
+    //end 
 
-    // Game registers: reset / init / update
+    // Game registers: reset / init / evaluate / update 
     always @(posedge clk) begin
-        // TODO:
-        // - reset / init_game -> clear both scores, trick_count and leader (back to player 0)
-        // - update -> +1 to whoever won (win_player[0]: 0 = team A, 1 = team B)
-        //             leader becomes win_player, trick_count goes up by 1
-        //             if it's the last round, save who won in a_won too
-        // - reset should clear a_won as well (init_game shouldn't, otherwise DONE loses the result)
+       if (reset) begin 
+            leader <= 2'd0;
+            win_player <= 2'd0;
+            trick_count <= 4'd0;
+            score_a <= 4'd0;
+            score_b <= 4'd0;
+            a_won <=1'b0;
+        end
+       else if (init_game) begin
+            leader <= 2'd0;
+            win_player <= 2'd0;
+            trick_count <= 4'd0;
+            score_a <= 4'd0;
+            score_b <= 4'd0;
+       end
+       else if (eval_trick)begin
+            win_player <= leader + win_pos;
+       end
+       //win_player[0]=0 Team A
+       //win_player[0]=1 Team B
+       else if(update)begin 
+        if (win_player[0]==1'b0)
+            score_a <= score_a + 1'b1;
+        else
+            score_b <= score_b +1'b1;
+        leader <= win_player;
+        trick_count <= trick_count + 1'b1;// here we update the leader for the next trick and increase counter 
+    
+      
+        if (last_round)begin
+            if(win_player[0]==1'b0)
+                a_won <= (score_a +1'b1)>score_b;
+            else
+                a_won <= score_a > (score_b +1'b1);
+        end
     end
+end
 
     // Status to FSM
-    assign last_round = 1'b0;  // TODO: true while the 13th trick is being played
+    assign last_round = (trick_count == 4'd12);
 
     // Outputs: only driven while the FSM is in DONE
-    assign team_a_wins = 1'b0; // TODO: show_result &&  a_won
-    assign team_b_wins = 1'b0; // TODO: show_result && !a_won
+    assign team_a_wins = show_result && a_won;
+    assign team_b_wins = show_result && !a_won;
 
 endmodule
 
