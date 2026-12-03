@@ -185,50 +185,51 @@ module tarneeb_datapath (
             c3 <= card;
         end
     end
-    //included this always block inside the block below)
-    // Evaluate: translate position -> actual player
-    //always @(posedge clk) begin  
-    //end 
 
-    // Game registers: reset / init / evaluate / update 
+    // Game registers: reset / init / evaluate / update
+    // (evaluate is done here too: eval_trick and update are never high together)
     always @(posedge clk) begin
-       if (reset) begin 
-            leader <= 2'd0;
-            win_player <= 2'd0;
+        if (reset) begin
+            leader      <= 2'd0;
+            win_player  <= 2'd0;
             trick_count <= 4'd0;
-            score_a <= 4'd0;
-            score_b <= 4'd0;
-            a_won <=1'b0;
+            score_a     <= 4'd0;
+            score_b     <= 4'd0;
+            a_won       <= 1'b0;
         end
-       else if (init_game) begin
-            leader <= 2'd0;
-            win_player <= 2'd0;
+        else if (init_game) begin
+            leader      <= 2'd0;
+            win_player  <= 2'd0;
             trick_count <= 4'd0;
-            score_a <= 4'd0;
-            score_b <= 4'd0;
-       end
-       else if (eval_trick)begin
+            score_a     <= 4'd0;
+            score_b     <= 4'd0;
+            // a_won is NOT cleared here, so DONE keeps the result
+        end
+        else if (eval_trick) begin
+            // referee gives a position in play order; add the leader to get the actual player
             win_player <= leader + win_pos;
-       end
-       //win_player[0]=0 Team A
-       //win_player[0]=1 Team B
-       else if(update)begin 
-        if (win_player[0]==1'b0)
-            score_a <= score_a + 1'b1;
-        else
-            score_b <= score_b +1'b1;
-        leader <= win_player;
-        trick_count <= trick_count + 1'b1;// here we update the leader for the next trick and increase counter 
-    
-      
-        if (last_round)begin
-            if(win_player[0]==1'b0)
-                a_won <= (score_a +1'b1)>score_b;
+        end
+        else if (update) begin
+            // win_player[0] = 0 -> team A, 1 -> team B
+            if (win_player[0] == 1'b0)
+                score_a <= score_a + 1'b1;
             else
-                a_won <= score_a > (score_b +1'b1);
+                score_b <= score_b + 1'b1;
+
+            // the trick winner leads the next trick
+            leader      <= win_player;
+            trick_count <= trick_count + 1'b1;
+
+            // on the 13th trick, latch the final result
+            // (scores only update at this same edge, so add the last point by hand)
+            if (last_round) begin
+                if (win_player[0] == 1'b0)
+                    a_won <= (score_a + 1'b1) > score_b;
+                else
+                    a_won <= score_a > (score_b + 1'b1);
+            end
         end
     end
-end
 
     // Status to FSM
     assign last_round = (trick_count == 4'd12);
