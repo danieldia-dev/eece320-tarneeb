@@ -1,7 +1,7 @@
 // =================================================================
 // EECE 320 Project 2: self-checking testbench
 // Instantiates only tarneeb_controller.
-// Inputs change on falling edges; outputs are checked after rising edges.
+// Note: inputs change on falling edges; outputs are checked after rising edges.
 // =================================================================
 
 module tarneeb_controller_TB ();
@@ -12,13 +12,17 @@ module tarneeb_controller_TB ();
 
     integer pass_count, fail_count;
 
+    // winners[k] = player who should win trick k (k = 0..12)
+    reg [1:0] winners [0:12];
+
+    integer k; // loop variable for the test sequence
+
     tarneeb_controller UUT (
         .clk(clk), .reset(reset), .start(start),
         .card(card), .tarneeb(tarneeb),
         .team_a_wins(team_a_wins), .team_b_wins(team_b_wins)
     );
 
-    // 10 ns clock: rising edges at 5, 15, 25, ...
     initial clk = 1'b0;
     always #5 clk = ~clk;
 
@@ -28,37 +32,129 @@ module tarneeb_controller_TB ();
     end
 
     // ---------------------------------------------------------------
-    // Tasks (allowed in this project)
+    // Compare both outputs against expected values
     // ---------------------------------------------------------------
-
-    // Compare outputs against expected values and count the result
     task check_outputs;
-        input       exp_a, exp_b;
-        input [8*40-1:0] label;
+        input exp_a, exp_b;
+        input [8*48-1:0] label; // string is stored as a plain bit vector with 8 bits per character
         begin
-            // TODO
+            if ((team_a_wins === exp_a) && (team_b_wins === exp_b)) begin
+                pass_count = pass_count + 1;
+            end else begin
+                $display("FAIL: %0s  expected (A,B)=(%b,%b), got (%b,%b) at t=%0t",
+                         label, exp_a, exp_b, team_a_wins, team_b_wins, $time);
+                fail_count = fail_count + 1;
+            end
         end
     endtask
 
-    // Synchronous reset for one cycle
+    // ---------------------------------------------------------------
+    // Build one trick from the four cards of one rank.
+    // The tarneeb-suit card goes at `position` (play order), so it wins.
+    // The other three suits fill the remaining positions in order.
+    // ---------------------------------------------------------------
+    task build_trick;
+        input  [5:0] rank;
+        input  [1:0] position;
+        input  [1:0] tarneeb;
+        output [7:0] k0, k1, k2, k3;
+        reg    [7:0] slot [0:3];
+        reg    [1:0] s;
+        integer i;
+        begin
+            slot[position] = {rank, tarneeb};
+            s = 2'd0;
+            for (i = 0; i < 4; i = i + 1) begin
+                if (i != position) begin
+                    if (s == tarneeb) s = s + 1'b1;      // skip the tarneeb suit
+                    slot[i] = {rank, s};
+                    s = s + 1'b1;
+                end
+            end
+            k0 = slot[0]; k1 = slot[1]; k2 = slot[2]; k3 = slot[3];
+        end
+    endtask
+
+    // ---------------------------------------------------------------
+    // Reset for one cycle
+    // ---------------------------------------------------------------
     task do_reset;
         begin
-            // TODO
+            @(negedge clk) reset = 1'b1;
+            @(negedge clk) reset = 1'b0;
         end
     endtask
 
-    // One-cycle start pulse (accepted on the next rising edge)
+    // ---------------------------------------------------------------
+    // Start pulse: raised on a falling edge, accepted on the next rising
+    // edge (edge 0). `play_trick` lowers it on the following falling edge.
+    // ---------------------------------------------------------------
     task do_start;
+        input [1:0] t;
         begin
-            // TODO
+            @(negedge clk) begin
+                tarneeb = t;
+                start   = 1'b1;
+            end
         end
     endtask
 
-    // Play one trick: 4 load cycles + E + U, cards given in play order
+    // ---------------------------------------------------------------
+    // Play one trick: 4 load cycles, then E and U (card ignored).
+    // Outputs must stay low the whole time.
+    // ---------------------------------------------------------------
     task play_trick;
         input [7:0] k0, k1, k2, k3;
         begin
-            // TODO 
+            @(negedge clk) begin start = 1'b0; card = k0; end
+            check_outputs(1'b0, 1'b0, "outputs low during game");
+            @(negedge clk) card = k1;
+            @(negedge clk) card = k2;
+            @(negedge clk) card = k3;
+            @(negedge clk) card = 8'h00;   // E cycle (ignored)
+            check_outputs(1'b0, 1'b0, "outputs low during game");
+            @(negedge clk) card = 8'h00;   // U cycle (ignored)
+        end
+    endtask
+
+    // ---------------------------------------------------------------
+    // Play a full game from winners[0..12] and check the result.
+    // Expected result comes from the chosen winners (game rules),
+    // never from the circuit.
+    // ---------------------------------------------------------------
+    task play_game;
+        input [1:0] t;
+        input [8*48-1:0] label;
+        reg   [1:0] leader;
+        reg   [1:0] position;
+        reg   [7:0] k0, k1, k2, k3;
+        integer   trick, score_a, score_b;
+        reg       exp_a;
+        begin
+            leader  = 2'd0;
+            score_a = 0;
+            score_b = 0;
+            do_start(t);
+            for (trick = 0; trick < 13; trick = trick + 1) begin
+                position = winners[trick] - leader; // 2-bit, wraps mod 4
+                build_trick(trick + 2, position, t, k0, k1, k2, k3);
+                play_trick(k0, k1, k2, k3);
+                if (winners[trick][0] == 1'b0) score_a = score_a + 1;
+                else                           score_b = score_b + 1;
+                leader = winners[trick];
+            end
+            exp_a = (score_a > score_b);
+
+            // edge 78: result appears
+            @(posedge clk) #1;
+            check_outputs(exp_a, !exp_a, label);
+            // result must hold
+            repeat (5) begin
+                @(posedge clk) #1;
+                check_outputs(exp_a, !exp_a, "result holds");
+            end
+            $display("%0s: expected %0d-%0d (%0s)", label, score_a, score_b,
+                     exp_a ? "team A" : "team B");
         end
     endtask
 
@@ -72,16 +168,25 @@ module tarneeb_controller_TB ();
 
         do_reset;
 
-        // TODO Game 1: Team A wins 7-6
-        // TODO Game 2: Team B wins 7-6 (different tarneeb)
-        // TODO Game 3: one team wins 13-0
-        // TODO: all four players lead at least once (across games)
+        // Game 1: winners 1,2,3,0,... (all four players lead), trick 13 -> player 1
+        //         6-6 after 12 tricks, team B wins 7-6 on the last trick
+        for (k = 0; k < 13; k = k + 1) winners[k] = k + 1;   // truncates to 2 bits
+        winners[12] = 2'd1;
+        play_game(2'b11, "Game 1: team B 7-6, tarneeb spades");
+
+        // Game 2 (no reset in between): same, but trick 13 -> player 2, team A wins 7-6
+        winners[12] = 2'd2;
+        play_game(2'b10, "Game 2: team A 7-6, tarneeb hearts");
+
+        // Game 3: player 0 wins every trick, team A 13-0
+        for (k = 0; k < 13; k = k + 1) winners[k] = 2'd0;
+        play_game(2'b01, "Game 3: team A 13-0, tarneeb diamonds");
+
+        // TODO: team B 13-0 (e.g. every winner = player 1)
         // TODO: reset during card loading, then a full game
         // TODO: reset after >= 1 completed trick, then a full game
-        // TODO: second game after completion without reset
-        // TODO: start asserted mid-game is ignored
-        // TODO: result stable for several cycles after edge 78
-        // TODO: final trick decides the winner
+        // TODO: start pulse in the middle of a game (should be ignored)
+        // TODO: a game that uses the handout's Table 1 tricks (lead-suit win)
 
         $display("--------------------------------");
         $display("Passed: %0d  Failed: %0d", pass_count, fail_count);
