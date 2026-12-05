@@ -110,8 +110,16 @@ module tarneeb_controller_TB ();
         begin
             @(negedge clk) begin start = 1'b0; card = k0; end
             check_outputs(1'b0, 1'b0, "outputs low during game");
-            @(negedge clk) card = k1;
-            @(negedge clk) card = k2;
+            @(negedge clk)begin
+            card=k1;
+            if(inject_start_this_trick)
+            start=1'b1;
+             end
+            @(negedge clk)begin
+            card=k2;
+            start=1'b0;
+            inject_start_this_trick=1'b0;
+            end
             @(negedge clk) card = k3;
             @(negedge clk) card = 8'h00;   // E cycle (ignored)
             check_outputs(1'b0, 1'b0, "outputs low during game");
@@ -140,6 +148,8 @@ module tarneeb_controller_TB ();
             for (trick = 0; trick < 13; trick = trick + 1) begin
                 position = winners[trick] - leader; // 2-bit, wraps mod 4
                 build_trick(trick + 2, position, t, k0, k1, k2, k3);
+                if(enable_midgame_start && trick==5)
+                    inject_start_this_trick=1'b1;
                 play_trick(k0, k1, k2, k3);
                 if (winners[trick][0] == 1'b0) score_a = score_a + 1;
                 else                           score_b = score_b + 1;
@@ -258,6 +268,12 @@ module tarneeb_controller_TB ();
         winners[12]=2'd2;
         play_game(2'b11, "Midgame start ignored");
         enable_midgame_start=1'b0;
+
+        check_outputs(1'b1,1'b0,"Winner visible before reset");
+
+        do_reset;
+        #1;
+        check_outputs(1'b0,1'b0,"Reset clears shown result");
 
         //Game that uses the handout's Table 1 tricks (lead-suit win)
          test_lead_suit_final; 
